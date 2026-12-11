@@ -1,0 +1,20 @@
+{
+  "name": "@abstractsvg/music",
+  "version": "1.0.0",
+  "description": "Zero-dependency multi-provider Music REST API (JioSaavn, Deezer, Jamendo + optional upstream failover) with Range audio streaming and album art proxy.",
+  "type": "module",
+  "license": "MIT",
+  "scripts": {
+    "dev": "node --experimental-strip-types --watch src/server.ts",
+    "start": "node --experimental-strip-types src/server.ts",
+    "build": "tsc",
+    "typecheck": "tsc --noEmit"
+  },
+  "engines": {
+    "node": ">=20.18.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^5.7.0"
+  }
+}
