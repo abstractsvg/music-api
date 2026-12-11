@@ -1,6 +1,6 @@
 import { createDecipheriv } from 'node:crypto'
 
-export type MusicProvider = 'auto' | 'jiosaavn' | 'deezer' | 'jamendo'
+export type MusicProvider = 'auto' | 'soundcloud' | 'apple' | 'jiosaavn' | 'deezer' | 'jamendo'
 
 export type TrackItem = {
   id: string | number
@@ -10,7 +10,128 @@ export type TrackItem = {
   artwork: string
   duration: number
   explicit?: boolean
-  source: 'jiosaavn' | 'deezer' | 'jamendo'
+  source: 'soundcloud' | 'apple' | 'jiosaavn' | 'deezer' | 'jamendo'
+}
+
+let scClientId = ''
+let scClientIdAt = 0
+
+async function getSoundCloudClientId(): Promise<string> {
+  if (scClientId && Date.now() - scClientIdAt < 12 * 60 * 60 * 1000) return scClientId
+  const html = await fetch('https://soundcloud.com/', {
+    headers: { 'user-agent': BROWSER_UA },
+    signal: AbortSignal.timeout(8_000),
+  }).then((r) => (r.ok ? r.text() : ''))
+  const scripts = [...html.matchAll(/<script crossorigin src="([^"]+)"/g)].map((m) => m[1])
+  for (let i = scripts.length - 1; i >= 0; i--) {
+    const src = scripts[i].startsWith('/') ? `https://soundcloud.com${scripts[i]}` : scripts[i]
+    try {
+      const js = await fetch(src, { signal: AbortSignal.timeout(6_000) }).then((r) => (r.ok ? r.text() : ''))
+      const match = js.match(/client_id[:=]\s*["']([0-9a-zA-Z]{32})["']/)
+      if (match?.[1]) {
+        scClientId = match[1]
+        scClientIdAt = Date.now()
+        return scClientId
+      }
+    } catch {}
+  }
+  return ''
+}
+
+export async function searchSoundCloud(query: string, limit = 30): Promise<TrackItem[]> {
+  if (!query.trim()) return []
+  const cid = await getSoundCloudClientId()
+  if (!cid) return []
+  const url = `https://api-v2.soundcloud.com/search/tracks?q=${encodeURIComponent(query)}&client_id=${encodeURIComponent(cid)}&limit=${limit}`
+  const res = await fetch(url, { signal: AbortSignal.timeout(8_000) })
+  if (!res.ok) return []
+  const data = (await res.json()) as {
+    collection?: {
+      id: number
+      title?: string
+      duration?: number
+      artwork_url?: string
+      user?: { username?: string; avatar_url?: string }
+      media?: { transcodings?: { format?: { protocol?: string } }[] }
+    }[]
+  }
+  return (data.collection ?? [])
+    .filter((t) => t.media?.transcodings?.some((tr) => tr.format?.protocol === 'progressive'))
+    .map((t) => ({
+      id: t.id,
+      title: t.title || 'Untitled',
+      artist: t.user?.username || 'Unknown Artist',
+      artwork: (t.artwork_url || t.user?.avatar_url || '').replace('-large', '-t500x500'),
+      duration: Math.round((t.duration || 0) / 1000),
+      source: 'soundcloud' as const,
+    }))
+}
+
+export async function resolveSoundCloudStream(id: string): Promise<string | null> {
+  const cid = await getSoundCloudClientId()
+  if (!cid) return null
+  const res = await fetch(`https://api-v2.soundcloud.com/tracks/${encodeURIComponent(id)}?client_id=${encodeURIComponent(cid)}`, {
+    signal: AbortSignal.timeout(8_000),
+  })
+  if (!res.ok) return null
+  const track = (await res.json()) as {
+    media?: { transcodings?: { url?: string; format?: { protocol?: string } }[] }
+  }
+  const prog = track.media?.transcodings?.find((tr) => tr.format?.protocol === 'progressive' && tr.url)
+  if (!prog?.url) return null
+  const sep = prog.url.includes('?') ? '&' : '?'
+  const mediaRes = await fetch(`${prog.url}${sep}client_id=${encodeURIComponent(cid)}`, {
+    signal: AbortSignal.timeout(8_000),
+  })
+  if (!mediaRes.ok) return null
+  const media = (await mediaRes.json()) as { url?: string }
+  return media.url || null
+}
+
+export async function searchApple(query: string, limit = 30): Promise<TrackItem[]> {
+  if (!query.trim()) return []
+  const url = `https://itunes.apple.com/search?term=${encodeURIComponent(query)}&entity=song&limit=${limit}`
+  const res = await fetch(url, { signal: AbortSignal.timeout(8_000) })
+  if (!res.ok) return []
+  const data = (await res.json()) as {
+    results?: {
+      trackId: number
+      trackName?: string
+      artistName?: string
+      collectionName?: string
+      artworkUrl100?: string
+      trackTimeMillis?: number
+      trackExplicitness?: string
+    }[]
+  }
+  return (data.results ?? []).map((t) => ({
+    id: t.trackId,
+    title: t.trackName || 'Untitled',
+    artist: t.artistName || 'Unknown Artist',
+    album: t.collectionName || '',
+    artwork: (t.artworkUrl100 || '').replace('100x100bb', '500x500bb'),
+    duration: Math.round((t.trackTimeMillis || 0) / 1000),
+    explicit: t.trackExplicitness === 'explicit',
+    source: 'apple' as const,
+  }))
+}
+
+export async function resolveAppleStream(id: string): Promise<string | null> {
+  const res = await fetch(`https://itunes.apple.com/lookup?id=${encodeURIComponent(id)}`, {
+    signal: AbortSignal.timeout(8_000),
+  })
+  if (!res.ok) return null
+  const data = (await res.json()) as { results?: { previewUrl?: string }[] }
+  return data.results?.[0]?.previewUrl || null
+}
+
+export async function fetchLyrics(title: string, artist: string): Promise<{ syncedLyrics?: string; plainLyrics?: string } | null> {
+  if (!title.trim()) return null
+  const url = `https://lrclib.net/api/get?track_name=${encodeURIComponent(title)}&artist_name=${encodeURIComponent(artist)}`
+  const res = await fetch(url, { headers: { 'user-agent': '@abstractsvg/music' }, signal: AbortSignal.timeout(6_000) })
+  if (!res.ok) return null
+  const data = (await res.json()) as { syncedLyrics?: string; plainLyrics?: string }
+  return { syncedLyrics: data.syncedLyrics, plainLyrics: data.plainLyrics }
 }
 
 const JAMENDO_CLIENT_ID = process.env.JAMENDO_CLIENT_ID || '56d30c95'
@@ -146,10 +267,11 @@ export async function resolveJamendoStream(id: string): Promise<string | null> {
 }
 
 export async function searchAuto(query: string, limit = 30): Promise<TrackItem[]> {
-  const [jio, dz] = await Promise.all([
-    searchJioSaavn(query, Math.ceil(limit / 2)).catch(() => [] as TrackItem[]),
-    searchDeezer(query, Math.ceil(limit / 2)).catch(() => [] as TrackItem[]),
+  const [sc, jio, dz] = await Promise.all([
+    searchSoundCloud(query, Math.ceil(limit / 3)).catch(() => [] as TrackItem[]),
+    searchJioSaavn(query, Math.ceil(limit / 3)).catch(() => [] as TrackItem[]),
+    searchDeezer(query, Math.ceil(limit / 3)).catch(() => [] as TrackItem[]),
   ])
-  if (jio.length + dz.length > 0) return [...jio, ...dz].slice(0, limit)
+  if (sc.length + jio.length + dz.length > 0) return [...sc, ...jio, ...dz].slice(0, limit)
   return searchJamendo(query, limit).catch(() => [] as TrackItem[])
 }

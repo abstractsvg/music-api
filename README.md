@@ -2,13 +2,17 @@
 
 Zero-dependency, multi-provider **Music REST API** written in TypeScript for Node.js 20+.
 
-Supports **JioSaavn** (320kbps `.mp4`), **Deezer**, **Jamendo** (full MP3), and optional upstream failover (`MUSIC_UPSTREAM`) with HTTP `Range` audio streaming and a built-in album art proxy.
+Supports no-auth music providers out of the box — **SoundCloud API v2** (auto-scraped public `client_id`), **Apple Music / iTunes**, **JioSaavn** (320kbps `.mp4`), **Deezer**, **Jamendo** (full MP3), and **LRCLIB** synced lyrics — plus optional upstream failover (`MUSIC_UPSTREAM`) with HTTP `Range` audio streaming and a built-in album art proxy.
+
+## Credits
+
+SoundCloud public `client_id` scraping, Apple Music / iTunes integration, and LRCLIB lyrics architecture inspired by [Rubiks-Head/MusicAPI](https://github.com/Rubiks-Head/MusicAPI).
 
 ## Quick Start
 
 ```bash
-git clone https://github.com/abstractsvg/music.git
-cd music
+git clone https://github.com/abstractsvg/music-api.git
+cd music-api
 cp .env.example .env
 npm start
 ```
@@ -26,13 +30,8 @@ Search across music providers.
 | Query Param | Default | Description |
 | :--- | :--- | :--- |
 | `q` | *(required)* | Search query (song, artist, album) |
-| `provider` | `auto` | `auto`, `jiosaavn`, `deezer`, or `jamendo` |
+| `provider` | `auto` | `auto`, `soundcloud`, `apple`, `jiosaavn`, `deezer`, or `jamendo` |
 | `limit` | `30` | Max results (`1`–`50`) |
-
-Example:
-```bash
-curl "http://localhost:3030/api/music/search?q=God+Is+Kanye+West&provider=deezer&limit=5"
-```
 
 ### `GET /api/music/stream`
 Streams audio with full `Range` / seeking support.
@@ -40,12 +39,15 @@ Streams audio with full `Range` / seeking support.
 | Query Param | Description |
 | :--- | :--- |
 | `id` | Track ID from `/api/music/search` |
-| `source` | `jiosaavn`, `deezer`, `jamendo`, or `auto` |
+| `source` | `soundcloud`, `apple`, `jiosaavn`, `deezer`, `jamendo`, or `auto` |
 | `title` | *(optional)* Used for automatic failover |
 | `artist` | *(optional)* Used for automatic failover |
 
+### `GET /api/music/lyrics?title=...&artist=...`
+Fetches synced + plain lyrics via **LRCLIB** (`lrclib.net/api/get`), zero auth required.
+
 ### `GET /api/music/art?u=<encoded_url>`
-Proxies album cover images from allowlisted CDNs (`dzcdn.net`, `saavncdn.com`, `jamendo.com`, `tidal.com`, `googleusercontent.com`, `ytimg.com`) with `Cache-Control: public, max-age=86400`.
+Proxies album cover images from allowlisted CDNs (`sndcdn.com`, `mzstatic.com`, `dzcdn.net`, `saavncdn.com`, `jamendo.com`, `tidal.com`, `googleusercontent.com`, `ytimg.com`) with `Cache-Control: public, max-age=86400`.
 
 ## Environment Variables
 
