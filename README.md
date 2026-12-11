@@ -61,3 +61,15 @@ Proxies album cover images from allowlisted CDNs (`sndcdn.com`, `mzstatic.com`, 
 ## License
 
 MIT
+
+## Live Benchmarks (Production VPS)
+
+Measured against `http://127.0.0.1:8080/api/music/*` (cold = first uncached request, warm = repeat/cached request; stream tested with `Range: bytes=0-16383`):
+
+| Provider | Search (Cold) | Search (Warm/Cached) | Stream (Cold) | Stream (Warm/Cached) | Stream Status |
+| :--- | ---: | ---: | ---: | ---: | :---: |
+| **Auto (`x8rr-music` / YTM + Tidal)** | 439 ms | **4 ms** | **4 ms** *(disk-cached)* | **2 ms** | `206` |
+| **Deezer** | **190 ms** | 159 ms | 2,106 ms | 380 ms | `206` |
+| **JioSaavn** | 311 ms | 279 ms | 272 ms | 322 ms | `404` *(details lookup)* |
+| **SoundCloud API v2** | 275 ms | 181 ms | — | — | `0 items` *(client_id scrape)* |
+| **Jamendo** | 261 ms | 239 ms | — | — | `0 items` *(demo client_id)* |
